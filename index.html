@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Game Hub — All Games</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">GH</div>
+      <div>
+        <h1>Game Hub</h1>
+        <div class="subtitle">All your games in one place</div>
+      </div>
+    </div>
+
+    <div class="controls">
+      <input id="search" class="search" placeholder="Search games..." aria-label="Search games" />
+      <div id="count" class="count">7 games</div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section id="grid" class="grid" aria-live="polite"></section>
+  </main>
+
+  <!-- Modal player -->
+  <div id="modal" class="modal" aria-hidden="true">
+    <div class="overlay" data-close></div>
+    <div class="player">
+      <header class="player-header">
+        <div id="modal-title">Playing</div>
+        <div class="player-controls">
+          <button id="open-new" class="btn ghost">Open in new tab</button>
+          <button class="btn" data-close id="close">Close ✕</button>
+        </div>
+      </header>
+      <iframe id="player-frame" title="Game player" sandbox="allow-scripts allow-same-origin allow-forms allow-modals"></iframe>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
