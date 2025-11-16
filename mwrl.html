@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Many-Worlds Roguelike — 10 Levels (Stable Final Version)</title>
+<style>
+  html,body{height:100%;margin:0;background:#0b0f1a;color:#eef2ff;font-family:monospace;display:flex;align-items:center;justify-content:center}
+  #wrap{width:95%;max-width:1200px}
+  canvas{background:#071025;display:block;border:6px solid #04121d;box-shadow:0 10px 30px rgba(0,0,0,.6)}
+  .info{margin-top:8px;color:#cfe7ff}
+  .hint{color:#9fbfe0}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="1100" height="720"></canvas>
+  <div class="info">
+    <span class="hint">Move: Arrow keys / WASD   •   C then number: Collapse   •   Space: Attack   •   R: Restart   •   H: Help</span>
+  </div>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+
+  const GRID_W = 16, GRID_H = 12;
+  const TILE = 32;
+  const PADDING = 8;
+  const PANEL_W = GRID_W * TILE + 2 * PADDING;
+  const PANEL_H = GRID_H * TILE + 2 * PADDING;
+
+  const MAX_TIMELINES = 10;
+  const COLS = 5;
+
+  const COLOR_BG = '#071025';
+  const COLOR_WALL = '#1f2b3a';
+  const COLOR_FLOOR = '#0f2233';
+  const COLOR_PLAYER_A = '#5aa0ff';
+  const COLOR_PLAYER_B = '#7aff9e';
+  const COLOR_ENEMY = '#ff6b6b';
+  const COLOR_EXIT = '#ffe77a';
+  const COLOR_TEXT = '#dfefff';
+  const COLOR_DEAD = '#3b3b44';
+
+  const LEVEL_COUNT = 10;
+  const TIMELINE_CAP = 10;
+  const ENEMY_COUNT_BASE = 2;
+
+  const keys = {};
+  window.addEventListener('keydown', e => keys[e.key] = true);
+  window.addEventListener('keyup', e => keys[e.key] = false);
+
+  function randInt(a,b){ return Math.floor(Math.random()*(b-a+1))+a; }
+  function clone(obj){ return JSON.parse(JSON.stringify(obj)); }
+  function posEq(a,b){ return a.x===b.x && a.y===b.y; }
+  function makeEmptyGrid(){ return Array.from({length:GRID_H},()=>Array.from({length:GRID_W},()=>0)); }
+
+  function generateLevelMap(levelIdx){
+    const grid = makeEmptyGrid();
+
+    for(let x=0;x<GRID_W;x++){ grid[0][x]=1; grid[GRID_H-1][x]=1; }
+    for(let y=0;y<GRID_H;y++){ grid[y][0]=1; grid[y][GRID_W-1]=1; }
+
+    const density = Math.min(0.06 + levelIdx * 0.02, 0.20);
+    for(let y=1;y<GRID_H-1;y++){
+      for(let x=1;x<GRID_W-1;x++){
+        if(Math.random() < density) grid[y][x] = 1;
+      }
+    }
+
+    for(let y=3;y<GRID_H-3;y++){
+      for(let x=1;x<4;x++) grid[y][x]=0;
+      for(let x=GRID_W-5;x<GRID_W-1;x++) grid[y][x]=0;
+    }
+
+    return grid;
+  }
+
+  function spawnEnemies(grid, count){
+    const enemies = [];
+    let attempts = 0;
+    while(enemies.length < count && attempts < 500){
+      const x = randInt(1, GRID_W-2);
+      const y = randInt(1, GRID_H-2);
+      if(grid[y][x]===0 && !enemies.some(e=>e.x===x && e.y===y)) enemies.push({x,y});
+      attempts++;
+    }
+    return enemies;
+  }
+
+  let timelines = [];
+  let activeCollapsed = false;
+  let collapsedIndex = 0;
+  let currentLevel = 0;
+  let help = false;
+  let message = '';
+  let advancing = false;
+
+  function createInitialTimelinesForLevel(levelIdx){
+    if(levelIdx >= LEVEL_COUNT){
+      message = 'YOU WIN — all worlds converge. Refresh to play again.';
+      timelines = [];
+      activeCollapsed = false;
+      return;
+    }
+
+    timelines = [];
+
+    const grid = generateLevelMap(levelIdx);
+    const start = {x:2, y:Math.floor(GRID_H/2)};
+    const exit = {x:GRID_W-3, y:Math.floor(GRID_H/2)};
+    const enemyCount = ENEMY_COUNT_BASE + Math.floor(levelIdx / 2);
+
+    const t0 = {
+      grid: grid,
+      player: {...start},
+      exit: {...exit},
+      enemies: spawnEnemies(grid, enemyCount),
+      alive: true,
+      id: 1
+    };
+    timelines.push(t0);
+
+    const t1 = clone(t0);
+    t1.id = 2;
+    t1.enemies = spawnEnemies(t1.grid, enemyCount);
+    timelines.push(t1);
+
+    activeCollapsed = false;
+    collapsedIndex = 0;
+    message = `Level ${levelIdx+1} — Worlds diverge.`;
+    advancing = false;
+  }
+
+  function inBounds(x,y){ return x>=0 && x<GRID_W && y>=0 && y<GRID_H; }
+
+  function tryMovePlayerInTimeline(timeline, dx, dy){
+    const nx = timeline.player.x + dx;
+    const ny = timeline.player.y + dy;
+
+    if(inBounds(nx,ny) && timeline.grid[ny][nx]===0){
+      if(timeline.enemies.some(e=>posEq(e,{x:nx,y:ny}))){
+        timeline.alive = false;
+        return;
+      }
+      timeline.player.x = nx;
+      timeline.player.y = ny;
+    }
+  }
+
+  function tickEnemiesForTimeline(t){
+    for(let e of t.enemies){
+      const dirs = [
+        {x:1,y:0},{x:-1,y:0},{x:0,y:1},{x:0,y:-1}
+      ];
+      const d = dirs[randInt(0,3)];
+      const nx = e.x + d.x;
+      const ny = e.y + d.y;
+      if(inBounds(nx,ny) && t.grid[ny][nx]===0 && !t.enemies.some(ee=>ee!==e && posEq(ee,{x:nx,y:ny}))){
+        e.x = nx; e.y = ny;
+      }
+      if(posEq(e,t.player)) t.alive = false;
+    }
+  }
+
+  function advanceLevel(){
+    if(advancing) return;
+    advancing = true;
+
+    currentLevel++;
+
+    if(currentLevel >= LEVEL_COUNT){
+      message = 'YOU WIN — all worlds converge. Refresh to play again.';
+      timelines = [];
+      activeCollapsed = false;
+      return;
+    }
+
+    message = `Advancing to level ${currentLevel+1}...`;
+    setTimeout(()=>createInitialTimelinesForLevel(currentLevel), 700);
+  }
+
+  function branchAction(dx, dy){
+    if(activeCollapsed){
+      const t = timelines[collapsedIndex];
+      if(!t || !t.alive) return;
+      tryMovePlayerInTimeline(t, dx, dy);
+      tickEnemiesForTimeline(t);
+
+      if(!t.alive){
+        message = 'Collapsed timeline died — restarting...';
+        return setTimeout(()=>createInitialTimelinesForLevel(currentLevel),600);
+      }
+      if(posEq(t.player,t.exit)) return advanceLevel();
+      return;
+    }
+
+    const newList = [];
+    for(const t of timelines){
+      if(!t.alive) continue;
+
+      const moveT = clone(t);
+      tryMovePlayerInTimeline(moveT, dx, dy);
+      tickEnemiesForTimeline(moveT);
+      if(moveT.alive) newList.push(moveT);
+
+      const stayT = clone(t);
+      tickEnemiesForTimeline(stayT);
+      if(stayT.alive) newList.push(stayT);
+
+      if(newList.length >= TIMELINE_CAP) break;
+    }
+
+    if(newList.length===0){
+      message = 'All worlds collapsed — restarting...';
+      return setTimeout(()=>createInitialTimelinesForLevel(currentLevel),600);
+    }
+
+    timelines = newList.slice(0,TIMELINE_CAP);
+
+    for(const t of timelines){
+      if(posEq(t.player,t.exit)) return advanceLevel();
+    }
+  }
+
+  function collapseTo(num){
+    const idx = num-1;
+    if(idx < 0 || idx >= timelines.length){
+      message = 'No such timeline to collapse to.';
+      return;
+    }
+    activeCollapsed = true;
+    collapsedIndex = idx;
+    message = `Collapsed to timeline ${num}.`;
+  }
+
+  function attackCollapsed(){
+    if(!activeCollapsed){ message='Collapse first.'; return; }
+
+    const t = timelines[collapsedIndex];
+    if(!t) return;
+
+    const px=t.player.x, py=t.player.y;
+    const idx = t.enemies.findIndex(e=>Math.abs(e.x-px)<=1 && Math.abs(e.y-py)<=1);
+    if(idx>=0){
+      t.enemies.splice(idx,1);
+      message = 'Enemy defeated!';
+    } else message = 'No enemy adjacent.';
+
+    tickEnemiesForTimeline(t);
+
+    if(!t.alive){
+      message = 'You were slain...';
+      return setTimeout(()=>createInitialTimelinesForLevel(currentLevel),600);
+    }
+  }
+
+  function uncollapse(){ activeCollapsed = false; message='Superposition restored.'; }
+
+  function restartLevel(){ createInitialTimelinesForLevel(currentLevel); }
+
+  function draw(){
+    ctx.fillStyle = COLOR_BG;
+    ctx.fillRect(0,0,W,H);
+
+    const showCount = Math.min(timelines.length,MAX_TIMELINES);
+
+    for(let i=0;i<showCount;i++){
+      const col=i%COLS, row=Math.floor(i/COLS);
+      const px=col*(PANEL_W+12)+12;
+      const py=row*(PANEL_H+36)+12;
+
+      ctx.fillStyle='#061425'; roundRect(ctx,px,py,PANEL_W,PANEL_H,6);
+      ctx.fillStyle='#0b2a42'; ctx.fillRect(px,py-20,PANEL_W,20);
+      ctx.fillStyle=COLOR_TEXT;
+      ctx.font='12px monospace';
+      ctx.fillText(`Timeline ${i+1}${activeCollapsed&&i===collapsedIndex?' (collapsed)':''}`,px+6,py-6);
+
+      const t = timelines[i];
+
+      for(let gy=0;gy<GRID_H;gy++){
+        for(let gx=0;gx<GRID_W;gx++){
+          const tx=px+PADDING+gx*TILE;
+          const ty=py+PADDING+gy*TILE;
+          ctx.fillStyle = (t.grid[gy][gx]===1)?COLOR_WALL:COLOR_FLOOR;
+          ctx.fillRect(tx,ty,TILE,TILE);
+        }
+      }
+
+      const ex=px+PADDING+t.exit.x*TILE;
+      const ey=py+PADDING+t.exit.y*TILE;
+      ctx.fillStyle=COLOR_EXIT;
+      ctx.fillRect(ex+6,ey+6,TILE-12,TILE-12);
+
+      ctx.fillStyle=COLOR_ENEMY;
+      for(const e of t.enemies){
+        const exx=px+PADDING+e.x*TILE;
+        const eyy=py+PADDING+e.y*TILE;
+        ctx.fillRect(exx+6,eyy+6,TILE-12,TILE-12);
+      }
+
+      if(t.alive){
+        const pxp = px + PADDING + t.player.x*TILE;
+        const pyp = py + PADDING + t.player.y*TILE;
+        ctx.fillStyle = (i%2===0)?COLOR_PLAYER_A:COLOR_PLAYER_B;
+        ctx.fillRect(pxp+6,pyp+6,TILE-12,TILE-12);
+      }
+      else{
+        ctx.fillStyle=COLOR_DEAD;
+        ctx.fillRect(px+PADDING,py+PADDING,GRID_W*TILE,GRID_H*TILE);
+        ctx.fillStyle='#ffb3b3'; ctx.fillText('TIMELINE DEAD',px+50,py+PANEL_H/2);
+      }
+    }
+
+    ctx.fillStyle=COLOR_TEXT;
+    ctx.fillText(message,10,H-20);
+
+    if(help){
+      ctx.fillStyle='rgba(3,6,12,0.8)'; ctx.fillRect(10,40,420,220);
+      ctx.fillStyle=COLOR_TEXT;
+      ctx.font='13px monospace';
+      const lines=[
+        'HELP — Many-Worlds Roguelike','',
+        '- Every move branches worlds.',
+        '- Collapse to one with C + number.',
+        '- Attack nearby enemies with Space.',
+        '- R: restart, H: toggle help.'
+      ];
+      for(let i=0;i<lines.length;i++) ctx.fillText(lines[i],20,60+i*18);
+    }
+
+    ctx.fillStyle=COLOR_TEXT;
+    ctx.font='16px monospace';
+    ctx.fillText(`Level ${Math.min(currentLevel+1,LEVEL_COUNT)} / ${LEVEL_COUNT}   Timelines: ${timelines.length}`,10,22);
+  }
+
+  function roundRect(ctx,x,y,w,h,r){
+    ctx.beginPath();
+    ctx.moveTo(x+r,y);
+    ctx.arcTo(x+w,y,x+w,y+h,r);
+    ctx.arcTo(x+w,y+h,x,y+h,r);
+    ctx.arcTo(x,y+h,x,y,r);
+    ctx.arcTo(x,y,x+w,y,r);
+    ctx.closePath(); ctx.fill();
+  }
+
+  function handleInput(){
+    if(keys['h']){ help=!help; keys['h']=false; message=''; }
+    if(keys['r']){ restartLevel(); keys['r']=false; }
+
+    if(keys['ArrowUp']||keys['w']){ branchAction(0,-1); keys['ArrowUp']=keys['w']=false; }
+    if(keys['ArrowDown']||keys['s']){ branchAction(0,1); keys['ArrowDown']=keys['s']=false; }
+    if(keys['ArrowLeft']||keys['a']){ branchAction(-1,0); keys['ArrowLeft']=keys['a']=false; }
+    if(keys['ArrowRight']||keys['d']){ branchAction(1,0); keys['ArrowRight']=keys['d']=false; }
+
+    if(keys[' ']){ attackCollapsed(); keys[' ']=false; }
+
+    if(keys['c'] && activeCollapsed){ uncollapse(); keys['c']=false; return; }
+    if(keys['c']){ message='Collapse: press timeline number'; keys['c']=false; }
+
+    for(let k=1;k<=10;k++){
+      const triggerKey = (k===10)?'0':String(k);
+      if(keys[triggerKey]){
+        const idx = k===10 ? 10 : k;
+        collapseTo(idx);
+        keys[triggerKey]=false;
+      }
+    }
+  }
+
+  createInitialTimelinesForLevel(0);
+
+  function loop(){
+    handleInput();
+    draw();
+    requestAnimationFrame(loop);
+  }
+  loop();
+})();
+</script>
+</body>
+</html>

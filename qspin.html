@@ -1,0 +1,147 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>Quantum Spin Puzzle</title>
+<style>
+  body{margin:0;background:#071023;color:#eaf3ff;font-family:monospace;display:flex;flex-direction:column;align-items:center;padding:18px}
+  canvas{background:#07192b;border:6px solid #021;box-shadow:0 10px 30px rgba(0,0,0,.6)}
+  .controls{margin-top:10px}
+  button{font-family:monospace;padding:6px 10px;margin-right:8px}
+</style>
+</head>
+<body>
+  <h2>Quantum Spin Puzzle</h2>
+  <canvas id="c" width="480" height="480"></canvas>
+  <div class="controls">
+    <button id="reset">Reset Level</button>
+    <button id="next">Next Level</button>
+    <label>Coupling: <input id="couple" type="checkbox" checked> flip neighbors</label>
+    <span id="status" style="margin-left:20px"></span>
+  </div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+
+  // Levels: grid size and initial spin pattern (0 down, 1 up)
+  const LEVELS = [
+    {n:3, preset: null},
+    {n:4, preset: null},
+    {n:5, preset: null},
+    {n:5, preset: [[0,1,0,1,0],[1,0,1,0,1],[0,1,1,1,0],[1,0,1,0,1],[0,1,0,1,0]]},
+    {n:6, preset: null}
+  ];
+
+  let levelIndex = 0;
+  let couple = true; // flips neighbors
+  const statusEl = document.getElementById('status');
+  document.getElementById('couple').onchange = (e)=>{ couple = e.target.checked; draw(); };
+
+  function makeRandomGrid(n){
+    const g = Array.from({length:n},()=>Array.from({length:n},()=>Math.random()>0.5?1:0));
+    return g;
+  }
+
+  let grid = [];
+  let N = 3;
+  function loadLevel(i){
+    const L = LEVELS[i % LEVELS.length];
+    N = L.n;
+    grid = L.preset ? L.preset.map(r=>r.slice()) : makeRandomGrid(N);
+    moves = 0;
+    solved = false;
+    status('Level '+(i+1)+'  — Align all spins to UP ↑');
+    draw();
+  }
+
+  // puzzle: clicking flips tile and optionally neighbors (like lights-out but spin)
+  function flipAt(x,y){
+    if(solved) return;
+    flipCell(x,y);
+    if(couple){
+      flipCell(x+1,y); flipCell(x-1,y); flipCell(x,y+1); flipCell(x,y-1);
+    }
+    moves++;
+    if(checkWin()) {
+      solved = true;
+      status('Solved in '+moves+' moves! Press Next to continue.');
+    } else {
+      status('Moves: '+moves);
+    }
+    draw();
+  }
+  function flipCell(x,y){
+    if(x<0||y<0||x>=N||y>=N) return;
+    grid[y][x] = 1 - grid[y][x];
+  }
+
+  function checkWin(){
+    for(let y=0;y<N;y++) for(let x=0;x<N;x++) if(grid[y][x]===0) return false;
+    return true;
+  }
+
+  let moves = 0, solved=false;
+
+  // rendering
+  function draw(){
+    ctx.clearRect(0,0,W,H);
+    const pad = 24;
+    const size = Math.min((W-2*pad)/N, (H-2*pad)/N);
+    ctx.font = Math.round(size*0.5)+'px monospace';
+    for(let y=0;y<N;y++){
+      for(let x=0;x<N;x++){
+        const gx = pad + x*size;
+        const gy = pad + y*size;
+        ctx.fillStyle = grid[y][x]? '#2b8b6b' : '#2b3b6b'; // up: greenish, down: bluish
+        roundRect(ctx, gx, gy, size-6, size-6, 6);
+        ctx.fillStyle = '#fff';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(grid[y][x]? '↑':'↓', gx + (size-6)/2, gy + (size-6)/2 + 2);
+      }
+    }
+    // hint
+    ctx.fillStyle = '#cfe7ff';
+    ctx.font = '14px monospace';
+    ctx.fillText('Goal: All ↑ (UP)', W/2, H-10);
+  }
+
+  function roundRect(ctx,x,y,w,h,r){
+    ctx.fillStyle = ctx.fillStyle;
+    ctx.beginPath();
+    ctx.moveTo(x+r,y);
+    ctx.arcTo(x+w,y,x+w,y+h,r);
+    ctx.arcTo(x+w,y+h,x,y+h,r);
+    ctx.arcTo(x,y+h,x,y,r);
+    ctx.arcTo(x,y,x+w,y,r);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  canvas.addEventListener('click', e=>{
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    const pad = 24;
+    const size = Math.min((W-2*pad)/N, (H-2*pad)/N);
+    const x = Math.floor((mx - pad) / size);
+    const y = Math.floor((my - pad) / size);
+    if(x>=0&&y>=0&&x<N&&y<N) flipAt(x,y);
+  });
+
+  document.getElementById('reset').onclick = ()=>loadLevel(levelIndex);
+  document.getElementById('next').onclick = ()=>{
+    levelIndex = (levelIndex+1) % LEVELS.length;
+    loadLevel(levelIndex);
+  };
+
+  function status(s){ statusEl.textContent = s; }
+
+  loadLevel(0);
+})();
+</script>
+</body>
+</html>

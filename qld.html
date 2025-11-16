@@ -1,0 +1,519 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Level Devil: Quantum Collapse ⚛️ — 10 Levels + Boss</title>
+  <style>
+    html,body { height:100%; margin:0; background:#111; display:flex; align-items:center; justify-content:center; }
+    canvas { background:#19192d; display:block; border:4px solid #0b0b12; box-shadow:0 10px 30px rgba(0,0,0,.6); }
+    .hint { color:#ddd; font-family:monospace; text-align:center; margin-top:8px; }
+  </style>
+</head>
+<body>
+  <div>
+    <canvas id="game" width="800" height="600"></canvas>
+    <div class="hint">C → choose collapse mode, then A or B to collapse. R → Restart</div>
+  </div>
+
+<script>
+(() => {
+  // --- Setup ---
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const WIDTH = canvas.width, HEIGHT = canvas.height;
+
+  // Colors
+  const BG = '#19192d';
+  const WHITE = '#f0f0f0';
+  const RED = '#ff5050';
+  const BLUE = '#50a0ff';
+  const GREEN = '#3CFF96';
+  const YELLOW = '#FFFF78';
+  const PURPLE = '#b464ff';
+  const GRAY = '#646676';
+
+  const GRAVITY = 0.8;
+  const JUMP = -14;
+  const SPEED = 6;
+
+  // Input
+  const keys = {};
+  window.addEventListener('keydown', e => { keys[e.code] = true; });
+  window.addEventListener('keyup',   e => { keys[e.code] = false; });
+
+  function clamp(a,b,c){ return Math.max(b, Math.min(c, a)); }
+  function rectCollide(a,b){
+    return !(a.x + a.w <= b.x || a.x >= b.x + b.w || a.y + a.h <= b.y || a.y >= b.y + b.h);
+  }
+
+  // --- Player class ---
+  class Player {
+    constructor(x,y,color){
+      this.x = x; this.y = y; this.w = 35; this.h = 35;
+      this.velY = 0; this.onGround = false;
+      this.color = color;
+      this.respawn();
+    }
+    respawn(){ this.x = 50; this.y = HEIGHT-120; this.velY = 0; this.onGround=false; }
+    get rect(){ return {x:this.x, y:this.y, w:this.w, h:this.h}; }
+
+    move(inputKeys, platforms){
+      // left/right: KeyA / KeyD or ArrowLeft / ArrowRight
+      const left = (inputKeys['KeyA'] || inputKeys['ArrowLeft']) ? 1 : 0;
+      const right = (inputKeys['KeyD'] || inputKeys['ArrowRight']) ? 1 : 0;
+      let dx = (right - left) * SPEED;
+      this.velY += GRAVITY;
+      this.y += this.velY;
+      this.x += dx;
+
+      if(this.x < 0) this.x = 0;
+      if(this.x + this.w > WIDTH) this.x = WIDTH - this.w;
+
+      this.onGround = false;
+      for(let p of platforms){
+        if(!p) continue;
+        if(rectCollide(this.rect, p)){
+          if(this.velY >= 0 && this.y + this.h - this.velY <= p.y + 6){
+            this.y = p.y - this.h;
+            this.velY = 0;
+            this.onGround = true;
+          } else {
+            if(this.x + this.w/2 < p.x + p.w/2) this.x = p.x - this.w - 0.1;
+            else this.x = p.x + p.w + 0.1;
+          }
+        }
+      }
+      if((inputKeys['Space'] || inputKeys['KeyW'] || inputKeys['ArrowUp']) && this.onGround){
+        this.velY = JUMP;
+        this.onGround = false;
+      }
+    }
+
+    draw(alpha=1){
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = this.color;
+      ctx.fillRect(this.x, this.y, this.w, this.h);
+      ctx.globalAlpha = 1;
+      // small outline
+      ctx.strokeStyle = '#00000040';
+      ctx.strokeRect(this.x+0.5, this.y+0.5, this.w-1, this.h-1);
+    }
+  }
+
+  // --- Level generator / definitions (10 levels, last is boss) ---
+  // We'll programmatically create 9 regular levels and 1 boss level.
+  function makeStaticPlatform(x,y,w,h){ return {x,y,w,h}; }
+  function makeSpike(x,y){ return {x,y,w:20,h:20}; }
+  function makeMoving(x,y,w,h,spd,left,right){ return {rect:{x,y,w,h}, spd, left, right}; }
+
+  const LEVELS = [];
+  // Levels 1..9: progressively more spikes/moving platforms
+  for(let i=1;i<=9;i++){
+    const spikeCount = Math.floor(i/2); // more spikes as levels increase
+    const movingCount = Math.floor(i/3); // occasional moving platforms
+    const baseY = HEIGHT - 80;
+    const platsA = [makeStaticPlatform(0, baseY, WIDTH, 80)];
+    const platsB = [makeStaticPlatform(0, baseY, WIDTH, 80)];
+
+    // add a couple platforms with offset by level
+    platsA.push(makeStaticPlatform(150 + (i*10)%200, baseY - 80 - (i*10%120), 120, 20));
+    platsA.push(makeStaticPlatform(350 + (i*15)%300, baseY - 160 - (i*8%100), 140, 20));
+    platsB.push(makeStaticPlatform(200 + (i*5)%250, baseY - 60 - (i*12%100), 140, 20));
+    platsB.push(makeStaticPlatform(420 + (i*12)%260, baseY - 140 - (i*9%80), 120, 20));
+
+    const spikes = [];
+    for(let s=0;s<spikeCount;s++){
+      const sx = 220 + s*120 + (i*10)%80;
+      spikes.push(makeSpike(sx, HEIGHT-100));
+    }
+
+    const moving = [];
+    for(let m=0;m<movingCount;m++){
+      const mx = 120 + m*200;
+      moving.push(makeMoving(mx, baseY - 200 - (m*20), 100, 20, 2 + (i%3), mx-80, mx+220));
+    }
+
+    const goalX = WIDTH - 80 - (i*5);
+    LEVELS.push({
+      platforms_A: platsA,
+      platforms_B: platsB,
+      spikes: spikes,
+      moving: moving,
+      goal_A: {x:goalX, y: baseY - 120 - (i%50), w:40, h:40},
+      goal_B: {x:goalX, y: baseY - 120 - (i%50), w:40, h:40},
+      boss: false
+    });
+  }
+
+  // Level 10: Boss fight
+  LEVELS.push({
+    platforms_A: [
+      makeStaticPlatform(0, HEIGHT-80, WIDTH, 80),
+      makeStaticPlatform(100, HEIGHT-240, 140, 20),
+      makeStaticPlatform(300, HEIGHT-320, 160, 20),
+      makeStaticPlatform(520, HEIGHT-260, 140, 20)
+    ],
+    platforms_B: [
+      makeStaticPlatform(0, HEIGHT-80, WIDTH, 80),
+      makeStaticPlatform(80, HEIGHT-320, 160, 20),
+      makeStaticPlatform(260, HEIGHT-240, 140, 20),
+      makeStaticPlatform(460, HEIGHT-300, 160, 20)
+    ],
+    spikes: [
+      makeSpike(240, HEIGHT-100), makeSpike(420, HEIGHT-100), makeSpike(640, HEIGHT-100)
+    ],
+    moving: [
+      makeMoving(200, HEIGHT-200, 120, 20, 2.5, 120, 360),
+      makeMoving(400, HEIGHT-160, 100, 20, 3, 340, 620)
+    ],
+    goal_A: {x: WIDTH-120, y: HEIGHT-180, w:60, h:60},
+    goal_B: {x: WIDTH-120, y: HEIGHT-180, w:60, h:60},
+    boss: true,
+    bossData: {
+      x: WIDTH - 320, y: 120, w:200, h:120,
+      hp: 30,
+      phase: 'A', // vulnerable when state === phase
+      phaseTimer: 0,
+      phaseSwitchInterval: 2000, // ms
+      shootTimer: 0,
+      shootInterval: 800 // ms
+    }
+  });
+
+  // --- Game state ---
+  let currentLevel = 0;
+  let platformsA = [], platformsB = [], spikes = [], movingPlatforms = [], goalA = {}, goalB = {};
+  let playerA, playerB;
+  let state = 'superposition'; // 'superposition', 'A', 'B'
+  let choosing = false;
+  let collapseAlpha = 1; // used during collapse animation (0..1)
+  let collapseAnimating = false;
+  let win = false;
+
+  // boss-specific
+  let boss = null;
+  let projectiles = [];
+
+  function restart(levelReset=false){
+    if(levelReset) currentLevel = 0;
+    const data = LEVELS[currentLevel];
+    platformsA = data.platforms_A.map(p=>({...p}));
+    platformsB = data.platforms_B.map(p=>({...p}));
+    spikes = data.spikes.map(s=>({...s}));
+    movingPlatforms = data.moving.map(m => ({rect:{...m.rect}, spd:m.spd, left:m.left, right:m.right}));
+    goalA = {...data.goal_A};
+    goalB = {...data.goal_B};
+    playerA = new Player(50, HEIGHT-120, BLUE);
+    playerB = new Player(50, HEIGHT-120, GREEN);
+    state = 'superposition';
+    choosing = false;
+    collapseAlpha = 1;
+    collapseAnimating = false;
+    win = false;
+    projectiles = [];
+
+    if(data.boss){
+      boss = {...data.bossData}; // copy
+      boss.hpMax = boss.hp;
+      boss.phaseTimer = 0;
+      boss.shootTimer = 0;
+    } else {
+      boss = null;
+    }
+  }
+
+  // collapse animation
+  function runCollapseAnimation(chosenState){
+    collapseAnimating = true;
+    const duration = 300;
+    const start = performance.now();
+    function step(now){
+      const p = Math.min(1, (now - start)/duration);
+      collapseAlpha = 0.4 + 0.6 * p;
+      if(now - start < duration) requestAnimationFrame(step);
+      else { collapseAnimating = false; collapseAlpha = 1; }
+    }
+    requestAnimationFrame(step);
+  }
+
+  // draw world
+  function drawWorld(){
+    ctx.fillStyle = BG;
+    ctx.fillRect(0,0,WIDTH,HEIGHT);
+
+    const showA = state !== 'B';
+    const showB = state !== 'A';
+
+    for(let p of platformsA){ ctx.fillStyle = showA ? BLUE : GRAY; ctx.fillRect(p.x,p.y,p.w,p.h); }
+    for(let p of platformsB){ ctx.fillStyle = showB ? GREEN : GRAY; ctx.fillRect(p.x,p.y,p.w,p.h); }
+
+    for(let m of movingPlatforms){ ctx.fillStyle = PURPLE; ctx.fillRect(m.rect.x,m.rect.y,m.rect.w,m.rect.h); }
+
+    for(let s of spikes){
+      ctx.fillStyle = RED;
+      ctx.beginPath();
+      ctx.moveTo(s.x, s.y + s.h);
+      ctx.lineTo(s.x + s.w/2, s.y);
+      ctx.lineTo(s.x + s.w, s.y + s.h);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    ctx.fillStyle = YELLOW;
+    ctx.fillRect(goalA.x, goalA.y, goalA.w, goalA.h);
+    ctx.fillRect(goalB.x, goalB.y, goalB.w, goalB.h);
+
+    // draw boss (if present)
+    if(boss){
+      // boss body tint depends on phase
+      ctx.fillStyle = boss.phase === 'A' ? '#5aa0ff' : '#a0ff7a';
+      ctx.fillRect(boss.x, boss.y, boss.w, boss.h);
+      // eyes / mouth
+      ctx.fillStyle = '#0b0b0b';
+      ctx.fillRect(boss.x + 10, boss.y + 16, 30, 12);
+      ctx.fillRect(boss.x + boss.w - 40, boss.y + 16, 30, 12);
+      // health bar
+      const barW = boss.w - 16;
+      const barX = boss.x + 8, barY = boss.y - 14;
+      ctx.fillStyle = '#222';
+      ctx.fillRect(barX, barY, barW, 10);
+      ctx.fillStyle = '#ff7676';
+      const hpW = Math.max(0, (boss.hp / boss.hpMax) * barW);
+      ctx.fillRect(barX, barY, hpW, 10);
+      ctx.strokeStyle = '#0008';
+      ctx.strokeRect(barX+0.5, barY+0.5, barW-1, 9);
+    }
+
+    // draw projectiles
+    for(let p of projectiles){
+      ctx.fillStyle = p.color;
+      ctx.fillRect(p.x, p.y, p.w, p.h);
+    }
+
+    // players
+    if(state === 'superposition'){
+      playerA.draw(0.45);
+      playerB.draw(0.45);
+    } else if(state === 'A'){
+      playerA.draw(collapseAlpha);
+    } else if(state === 'B'){
+      playerB.draw(collapseAlpha);
+    }
+
+    // HUD
+    ctx.fillStyle = WHITE;
+    ctx.font = '18px monospace';
+    ctx.fillText(`Level ${currentLevel+1} / ${LEVELS.length} | State: ${state}`, 10, 26);
+
+    // boss hint
+    if(boss){
+      ctx.fillStyle = WHITE;
+      ctx.font = '14px monospace';
+      ctx.fillText('Boss phase toggles — you must collapse to the SAME phase and touch the boss to damage it.', 10, 46);
+    }
+
+    // choosing overlay
+    if(choosing){
+      ctx.fillStyle = 'rgba(0,0,0,0.5)';
+      ctx.fillRect(WIDTH/2 - 260/2, HEIGHT/2 - 36, 260, 72);
+      ctx.fillStyle = WHITE;
+      ctx.font = '16px monospace';
+      ctx.fillText('Choose Reality → A (Blue) or B (Green)', WIDTH/2 - 200/2, HEIGHT/2 + 6);
+    }
+
+    // win screen
+    if(win){
+      ctx.fillStyle = GREEN;
+      ctx.fillRect(0,0,WIDTH,HEIGHT);
+      ctx.fillStyle = BG;
+      ctx.font = '20px monospace';
+      ctx.fillText('You Beat All Quantum Levels! Press R to Restart.', WIDTH/2 - 250, HEIGHT/2);
+    }
+  }
+
+  // handle boss behavior (movement, shooting, phase switching)
+  function updateBoss(dt){
+    if(!boss) return;
+    boss.phaseTimer += dt;
+    if(boss.phaseTimer >= boss.phaseSwitchInterval){
+      boss.phaseTimer = 0;
+      boss.phase = boss.phase === 'A' ? 'B' : 'A';
+    }
+
+    boss.shootTimer += dt;
+    if(boss.shootTimer >= boss.shootInterval){
+      boss.shootTimer = 0;
+      // fire a projectile toward the currently active player (if collapsed) or both ghosts if superposition -> aim at both players
+      const targets = state === 'superposition' ? [playerA, playerB] : [(state === 'A') ? playerA : playerB];
+      for(const t of targets){
+        // spawn projectile from boss center, with velocity toward target
+        const sx = boss.x + boss.w/2;
+        const sy = boss.y + boss.h/2;
+        const tx = t.x + t.w/2;
+        const ty = t.y + t.h/2;
+        const dx = tx - sx;
+        const dy = ty - sy;
+        const mag = Math.sqrt(dx*dx + dy*dy) || 1;
+        const speed = 4.0;
+        projectiles.push({
+          x: sx - 8, y: sy - 8, w: 12, h: 12,
+          vx: (dx/mag)*speed, vy: (dy/mag)*speed,
+          life: 5000,
+          color: boss.phase === 'A' ? '#80c8ff' : '#bfffa0'
+        });
+      }
+    }
+  }
+
+  // game update step
+  function update(dt){
+    if(win) return;
+
+    if(!collapseAnimating){
+      if(keys['KeyC'] && !choosing && state === 'superposition'){
+        choosing = true;
+        keys['KeyC'] = false;
+      } else if(choosing){
+        if(keys['KeyA']){
+          state = 'A';
+          choosing = false;
+          runCollapseAnimation('A');
+          keys['KeyA'] = false;
+        } else if(keys['KeyB']){
+          state = 'B';
+          choosing = false;
+          runCollapseAnimation('B');
+          keys['KeyB'] = false;
+        }
+      }
+
+      if(keys['KeyR']){
+        restart(true);
+        keys['KeyR'] = false;
+        return;
+      }
+    }
+
+    if(!choosing){
+      if(state === 'superposition'){
+        playerA.move(keys, platformsA);
+        playerB.move(keys, platformsB);
+      } else if(state === 'A'){
+        const movRects = movingPlatforms.map(m => m.rect);
+        playerA.move(keys, platformsA.concat(movRects));
+      } else if(state === 'B'){
+        const movRects = movingPlatforms.map(m => m.rect);
+        playerB.move(keys, platformsB.concat(movRects));
+      }
+
+      // moving platforms
+      for(let m of movingPlatforms){
+        m.rect.x += m.spd;
+        if(m.rect.x < m.left || m.rect.x + m.rect.w > m.right){
+          m.spd *= -1;
+          if(m.rect.x < m.left) m.rect.x = m.left;
+          if(m.rect.x + m.rect.w > m.right) m.rect.x = m.right - m.rect.w;
+        }
+      }
+
+      // spike collisions (only the active collapsed player is vulnerable)
+      if(state !== 'superposition'){
+        const active = state === 'A' ? playerA : playerB;
+        for(let s of spikes){
+          if(rectCollide(active.rect, s)){
+            // reset level
+            restart(false);
+            return;
+          }
+        }
+      }
+
+      // projectiles update and collisions
+      for(let i=projectiles.length-1;i>=0;i--){
+        const p = projectiles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.life -= dt;
+        const active = state === 'A' ? playerA : playerB;
+        // projectile hits active player -> reset level
+        if(state !== 'superposition' && rectCollide(p, active.rect)){
+          restart(false);
+          return;
+        }
+        // remove out-of-bounds or expired
+        if(p.life <= 0 || p.x < -50 || p.x > WIDTH+50 || p.y < -50 || p.y > HEIGHT+50) projectiles.splice(i,1);
+      }
+
+      // boss logic (vulnerable only when player's collapse matches boss.phase)
+      updateBoss(dt);
+
+      if(boss){
+        // collision damage: active player must be collapsed and touch boss while boss.phase === state
+        if(state !== 'superposition'){
+          const active = state === 'A' ? playerA : playerB;
+          if(rectCollide(active.rect, boss)){
+            if(state === boss.phase){
+              // damage boss and push player back slightly
+              boss.hp -= 1;
+              active.x -= 20;
+              if(boss.hp <= 0){
+                // boss defeated -> level complete -> game over win
+                currentLevel++;
+                if(currentLevel >= LEVELS.length){
+                  win = true;
+                } else {
+                  restart(false);
+                }
+                return;
+              }
+            } else {
+              // boss hurts player if touched while not vulnerable
+              restart(false);
+              return;
+            }
+          }
+        } else {
+          // if superposition and touch boss by ghost -> no damage but push away
+          if(rectCollide(playerA.rect, boss) || rectCollide(playerB.rect, boss)){
+            // push both away
+            playerA.x = 50; playerB.x = 50;
+          }
+        }
+      }
+
+      // goal check for non-boss levels
+      if(!boss && ((state === 'A' && rectCollide(playerA.rect, goalA)) || (state === 'B' && rectCollide(playerB.rect, goalB)))){
+        currentLevel++;
+        if(currentLevel >= LEVELS.length){
+          win = true;
+        } else {
+          restart(false);
+        }
+      }
+
+      // On boss levels, allow reaching goal to heal (optional mechanic) or skip - we'll require defeating boss to win.
+      if(boss){
+        // small penalty if active player stands on boss goal area (encourage attacking)
+      }
+    }
+  }
+
+  // main loop using requestAnimationFrame
+  let last = performance.now();
+  function loop(now){
+    const dt = now - last; // ms
+    last = now;
+    update(dt);
+    drawWorld();
+    requestAnimationFrame(loop);
+  }
+
+  // initialize and start
+  restart(true);
+  requestAnimationFrame(loop);
+
+  // small note: holding keys across frames may cause multiple triggers for collapse; tap keys.
+})();
+</script>
+</body>
+</html>

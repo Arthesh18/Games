@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Quantum Lottery Pick — Streak & Score</title>
+<style>
+  :root{
+    --bg:#071025; --card:#0f1b2a; --accent:#33d6ff; --accent-2:#7de3a8;
+    --muted:#9fb3c8; --glass: rgba(255,255,255,0.04);
+  }
+  *{box-sizing:border-box;font-family:Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial}
+  body{margin:0;min-height:100vh;background:linear-gradient(180deg,#001026 0%, #061428 100%);color:#e8f7ff;display:flex;align-items:center;justify-content:center;padding:28px}
+  .wrap{width:100%;max-width:920px;background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));border-radius:14px;padding:20px;box-shadow:0 12px 40px rgba(2,8,23,0.6)}
+  header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}
+  h1{font-size:20px;margin:0}
+  .subtitle{color:var(--muted);font-size:13px}
+  .layout{display:grid;grid-template-columns:1fr 380px;gap:18px}
+  .panel{background:var(--card);padding:14px;border-radius:10px}
+  .controls{display:flex;gap:8px;align-items:center}
+  input[type=number]{width:110px;padding:10px;border-radius:10px;border:none;background:var(--glass);color:inherit;font-size:16px}
+  button{padding:10px 14px;border-radius:10px;border:none;cursor:pointer;font-weight:600}
+  .btn-primary{background:linear-gradient(90deg,var(--accent),#06b6d4);color:#002a33}
+  .btn-ghost{background:transparent;border:1px solid rgba(255,255,255,0.04);color:var(--muted)}
+  .display{
+    display:flex;flex-direction:column;align-items:center;justify-content:center;padding:18px;border-radius:12px;background:linear-gradient(180deg, rgba(51,214,255,0.04), rgba(125,211,252,0.02));min-height:180px;
+  }
+  .number-box{
+    width:160px;height:160px;border-radius:14px;background:linear-gradient(180deg,#021b25,#06313b);display:grid;place-items:center;font-size:56px;font-weight:800;color:var(--accent-2);
+    box-shadow: 0 12px 30px rgba(3,18,26,0.6), inset 0 -6px 18px rgba(0,0,0,0.5);
+    transform-origin:center; perspective:800px;
+  }
+  .number-inner{transition: transform 700ms cubic-bezier(.2,.9,.2,1); display:block; backface-visibility:hidden;}
+  .flip{transform: rotateX(180deg);}
+  .meta{margin-top:12px;color:var(--muted);font-size:13px}
+  .stats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:12px}
+  .stat{background:rgba(255,255,255,0.02);padding:10px;border-radius:8px;text-align:center}
+  .stat .val{font-weight:700;font-size:18px}
+  .result{margin-top:12px;font-size:16px}
+  .rngline{margin-top:10px;font-size:13px;color:#8feaff}
+  footer{margin-top:12px;color:var(--muted);font-size:13px;text-align:right}
+  @media (max-width:820px){ .layout{grid-template-columns:1fr; } .display{min-height:160px} }
+</style>
+</head>
+<body>
+  <div class="wrap" role="application" aria-label="Quantum Lottery Pick">
+    <header>
+      <div>
+        <h1>Quantum Lottery Pick</h1>
+        <div class="subtitle">Pick 1–10. True randomness from your browser's secure RNG.</div>
+      </div>
+      <div class="meta">Score rewards grow with streaks — try to build a long streak!</div>
+    </header>
+
+    <div class="layout">
+      <!-- Left: gameplay -->
+      <div class="panel">
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+          <div style="flex:1;min-width:180px">
+            <label class="small" style="color:var(--muted);display:block;margin-bottom:6px">Your pick (1–10)</label>
+            <input id="playerNum" type="number" min="1" max="10" placeholder="Enter 1–10" value="1" />
+          </div>
+          <div class="controls">
+            <button id="playBtn" class="btn-primary">Generate</button>
+            <button id="autoBtn" class="btn-ghost">Quick Auto</button>
+            <button id="resetBtn" class="btn-ghost">Reset</button>
+          </div>
+        </div>
+
+        <div class="display" aria-live="polite" style="margin-top:16px">
+          <div class="number-box" id="numberBox" aria-hidden="false">
+            <span id="numberInner" class="number-inner">—</span>
+          </div>
+          <div class="meta" id="resultText">Pick a number and press Generate.</div>
+          <div id="rngInfo" class="rngline" aria-live="polite"></div>
+        </div>
+
+        <div class="result" id="resultSmall"></div>
+      </div>
+
+      <!-- Right: stats -->
+      <aside class="panel">
+        <h3 style="margin:0 0 10px 0">Stats & Rewards</h3>
+
+        <div class="stats">
+          <div class="stat">
+            <div class="label small">Score</div>
+            <div class="val" id="score">0</div>
+            <div class="small" style="color:var(--muted)">Earn more with longer streaks</div>
+          </div>
+          <div class="stat">
+            <div class="label small">Current Streak</div>
+            <div class="val" id="streak">0</div>
+            <div class="small" style="color:var(--muted)">Consecutive wins</div>
+          </div>
+          <div class="stat">
+            <div class="label small">Best Streak</div>
+            <div class="val" id="bestStreak">0</div>
+            <div class="small" style="color:var(--muted)">Your max streak</div>
+          </div>
+          <div class="stat">
+            <div class="label small">Games Played</div>
+            <div class="val" id="games">0</div>
+            <div class="small" style="color:var(--muted)">Total rounds</div>
+          </div>
+        </div>
+
+        <div style="margin-top:12px">
+          <div class="small" style="color:var(--muted)">Last win reward</div>
+          <div style="font-weight:700;font-size:18px" id="lastReward">—</div>
+        </div>
+
+        <div style="margin-top:12px">
+          <div class="small" style="color:var(--muted)">History (recent)</div>
+          <div id="history" style="margin-top:8px;max-height:160px;overflow:auto;background:rgba(255,255,255,0.02);padding:8px;border-radius:8px;font-size:13px;color:var(--muted)">No plays yet.</div>
+        </div>
+      </aside>
+    </div>
+
+    <footer>QRNG shown below the reveal — the final draw comes from secure RNG (crypto.getRandomValues).</footer>
+  </div>
+
+<script>
+/* Quantum Lottery Pick with streak, score, animated reveal.
+   Final number uses crypto.getRandomValues (secure RNG).
+*/
+
+const playBtn = document.getElementById('playBtn');
+const autoBtn = document.getElementById('autoBtn');
+const resetBtn = document.getElementById('resetBtn');
+const playerNumInput = document.getElementById('playerNum');
+
+const numberBox = document.getElementById('numberBox');
+const numberInner = document.getElementById('numberInner');
+const resultText = document.getElementById('resultText');
+const rngInfo = document.getElementById('rngInfo');
+
+const scoreEl = document.getElementById('score');
+const streakEl = document.getElementById('streak');
+const bestStreakEl = document.getElementById('bestStreak');
+const gamesEl = document.getElementById('games');
+const lastRewardEl = document.getElementById('lastReward');
+const historyEl = document.getElementById('history');
+
+let score = 0, streak = 0, bestStreak = 0, games = 0;
+let history = []; // recent rounds
+
+// Utility: secure random integer in [1, max]
+function qrngInt(max) {
+  const arr = new Uint8Array(1);
+  crypto.getRandomValues(arr);
+  // map byte to 1..max fairly by rejection sampling
+  const maxByte = 256 - (256 % max);
+  while (arr[0] >= maxByte) {
+    crypto.getRandomValues(arr);
+  }
+  return (arr[0] % max) + 1;
+}
+
+// Build an animation sequence using secure bytes (not required but keeps it "quantum-like")
+function buildAnimationSequence(finalValue, steps = 30) {
+  // produce 'steps' crypto random bytes, map to 1..10 for frames, but ensure last equals finalValue
+  const seq = [];
+  const bytes = new Uint8Array(steps);
+  crypto.getRandomValues(bytes);
+  for (let i=0;i<steps-1;i++){
+    seq.push((bytes[i] % 10) + 1);
+  }
+  seq.push(finalValue);
+  return seq;
+}
+
+function animateReveal(finalValue) {
+  const seq = buildAnimationSequence(finalValue, 40);
+  let i = 0;
+  numberInner.style.transition = 'none';
+  numberInner.style.transform = 'rotateX(0deg)';
+  // animate frames faster -> slower
+  return new Promise(resolve => {
+    function step() {
+      numberInner.textContent = seq[i];
+      // small scale pop for each frame
+      numberInner.style.transform = `scale(${1 + Math.min(0.06, i/200)})`;
+      // progressively slow down interval
+      const remaining = seq.length - i;
+      const base = 30; // ms
+      const duration = base + (seq.length - i) * 8; // increases as i grows
+      i++;
+      if (i < seq.length) {
+        setTimeout(step, duration);
+      } else {
+        // flip animation to emphasize final reveal
+        numberInner.style.transition = 'transform 600ms cubic-bezier(.2,.9,.2,1)';
+        numberInner.style.transform = 'rotateX(180deg) scale(1)';
+        // after flip, show final again (flip back)
+        setTimeout(()=> {
+          numberInner.style.transition = 'transform 420ms cubic-bezier(.2,.9,.2,1)';
+          numberInner.style.transform = 'rotateX(0deg) scale(1)';
+          // finalize
+          setTimeout(()=> resolve(), 440);
+        }, 600);
+      }
+    }
+    step();
+  });
+}
+
+function updateStats() {
+  scoreEl.textContent = score;
+  streakEl.textContent = streak;
+  bestStreakEl.textContent = bestStreak;
+  gamesEl.textContent = games;
+  lastRewardEl.textContent = history.length ? history[0].rewardText : '—';
+  // update history listing
+  if(history.length === 0) {
+    historyEl.textContent = 'No plays yet.';
+  } else {
+    historyEl.innerHTML = history.slice(0,10).map(h => {
+      const when = (new Date(h.time)).toLocaleTimeString();
+      return `<div style="padding:6px;border-bottom:1px dashed rgba(255,255,255,0.02)"><strong>${h.resultText}</strong><div style="color:var(--muted);font-size:12px">${when} • Reward: ${h.rewardText}</div></div>`;
+    }).join('');
+  }
+}
+
+// Reward calculation: base reward * streak multiplier
+function computeReward(base=100, streakNow=1) {
+  // multiplier = 1 + (streakNow-1)*0.15 (small growth), cap at 3x
+  const multiplier = Math.min(3, 1 + (streakNow - 1) * 0.15);
+  return Math.round(base * multiplier);
+}
+
+async function playRound(auto=false) {
+  const inputVal = parseInt(playerNumInput.value, 10);
+  if (!auto && (!inputVal || inputVal < 1 || inputVal > 10)) {
+    resultText.textContent = '❗ Please enter a number between 1 and 10.';
+    return;
+  }
+
+  // disable buttons during animation
+  playBtn.disabled = true; autoBtn.disabled = true; resetBtn.disabled = true;
+
+  // final outcome from QRNG
+  const final = qrngInt(10);
+
+  // show interim status
+  resultText.textContent = 'Drawing...';
+  rngInfo.textContent = ''; // will show after reveal
+
+  // animate reveal
+  await animateReveal(final);
+
+  // update stats
+  games++;
+  const playerPick = auto ? ((qrngInt(10)) ) : inputVal;
+  const win = (playerPick === final);
+
+  let reward = 0;
+  if (win) {
+    streak++;
+    if (streak > bestStreak) bestStreak = streak;
+    reward = computeReward(100, streak);
+    score += reward;
+    resultText.innerHTML = `<span style="color:${win? '#7de3a8':'#ff7b7b'};font-weight:700">${win ? '🎉 You Win!' : 'Try again'}</span> — your pick ${playerPick}, drawn ${final}`;
+  } else {
+    // loss
+    streak = 0;
+    resultText.innerHTML = `<span style="color:#ff7b7b;font-weight:700">Not a match</span> — your pick ${playerPick}, drawn ${final}`;
+  }
+
+  // show QRNG details (raw byte + mapping)
+  const arr = new Uint8Array(4);
+  crypto.getRandomValues(arr); // extra randomness for info (not used for final)
+  rngInfo.innerHTML = `QRNG draw: <strong>${final}</strong>`;
+
+  // record history
+  const round = {
+    time: Date.now(),
+    pick: playerPick,
+    draw: final,
+    win,
+    reward,
+    rewardText: reward ? `+${reward}` : '0',
+    resultText: win ? `Win — ${playerPick} == ${final}` : `Lose — ${playerPick} ≠ ${final}`
+  };
+  history.unshift(round);
+  // keep recent 50
+  if (history.length > 50) history.pop();
+
+  // update UI labels
+  updateStats();
+
+  // small visual pop if win
+  if (win) {
+    numberBox.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.06)' }, { transform: 'scale(1)' }], { duration: 420, easing: 'ease-out' });
+  }
+
+  // re-enable
+  playBtn.disabled = false; autoBtn.disabled = false; resetBtn.disabled = false;
+}
+
+// quick autoplay: random pick for player too (simulates one auto round)
+autoBtn.addEventListener('click', ()=> playRound(true));
+playBtn.addEventListener('click', ()=> playRound(false));
+
+// reset game state
+resetBtn.addEventListener('click', ()=> {
+  score = 0; streak = 0; bestStreak = 0; games = 0; history = [];
+  numberInner.textContent = '—'; resultText.textContent = 'Pick a number and press Generate.'; rngInfo.textContent = '';
+  updateStats();
+});
+
+// keyboard: Enter to generate
+playerNumInput.addEventListener('keydown', (e)=> { if(e.key === 'Enter') playRound(false); });
+
+// init
+updateStats();
+numberInner.textContent = '—';
+</script>
+</body>
+</html>

@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>My Quantum Game Hub</title>
+<style>
+  :root{
+    --bg:#071028;
+    --card:#0f1724;
+    --muted:#9fbfe0;
+    --glass: rgba(255,255,255,0.03);
+    --accent1: #60a5fa;
+    --accent2: #6ee7b7;
+    --accent3: #a78bfa;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial;color:#e8f9ff;background:
+    radial-gradient(800px 400px at 10% 10%, rgba(96,165,250,0.03), transparent),
+    radial-gradient(700px 350px at 90% 90%, rgba(110,231,183,0.02), transparent),
+    var(--bg);
+  -webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
+  .wrap{max-width:1220px;margin:28px auto;padding:26px}
+  header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}
+  .brand{display:flex;gap:14px;align-items:center}
+  .logo{width:56px;height:56px;border-radius:12px;background:linear-gradient(135deg,var(--accent1),var(--accent2));display:grid;place-items:center;font-weight:800;color:#012;box-shadow:0 8px 30px rgba(2,6,23,0.6)}
+  h1{margin:0;font-size:20px}
+  .lead{margin:0;color:var(--muted);font-size:13px}
+  .controls{display:flex;gap:10px;align-items:center}
+  .search{background:var(--glass);border:1px solid rgba(255,255,255,0.02);padding:10px 12px;border-radius:12px;color:inherit;min-width:260px;outline:none}
+  .search:focus{box-shadow:0 10px 30px rgba(2,6,23,0.6);transform:translateY(-2px)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:18px;margin-top:18px}
+  .card{
+    background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));
+    border-radius:14px;overflow:hidden;border:1px solid rgba(255,255,255,0.03);
+    transition:transform .32s cubic-bezier(.16,.8,.24,1), box-shadow .32s, opacity .5s;
+    transform-origin:center center;cursor:pointer;backdrop-filter: blur(6px);position:relative;
+    display:flex;flex-direction:column;height:320px;
+  }
+  .card.hidden{opacity:.03;transform:scale(.98)}
+  .card:hover{transform:translateY(-12px) scale(1.02);box-shadow:0 30px 70px rgba(2,6,23,0.6)}
+  .thumb{
+    width:100%;height:170px;display:block;object-fit:cover;background:#061528;
+    transition:transform .6s cubic-bezier(.2,.9,.3,1), filter .28s;transform-origin:center center;
+  }
+  .card:hover .thumb{transform:scale(1.06) rotate(-1deg);filter:brightness(1.04) saturate(1.05)}
+  .meta{padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .title{font-weight:700;margin:0;font-size:16px}
+  .sub{color:var(--muted);font-size:13px}
+  .playRow{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:0 14px 14px}
+  .playBtn{padding:9px 12px;border-radius:10px;border:0;cursor:pointer;background:linear-gradient(90deg,var(--accent2),var(--accent1));color:#032024;font-weight:700;box-shadow:0 8px 20px rgba(2,6,23,0.45)}
+  .more{background:transparent;border:1px solid rgba(255,255,255,0.04);padding:8px 10px;border-radius:10px;color:var(--muted);cursor:pointer}
+  .badge{font-size:12px;padding:6px 8px;border-radius:999px;background:rgba(255,255,255,0.02);color:var(--muted)}
+  .orb{position:fixed;border-radius:50%;filter:blur(18px);opacity:.09;pointer-events:none;transform:translateZ(0)}
+  .orb.one{width:420px;height:420px;left:-120px;top:40px;background:linear-gradient(90deg,#60a5fa,#6ee7b7)}
+  .orb.two{width:260px;height:260px;right:-80px;bottom:-80px;background:linear-gradient(90deg,#a78bfa,#60a5fa)}
+  .modal{position:fixed;inset:0;display:none;align-items:center;justify-content:center;padding:24px;z-index:1200}
+  .modal.show{display:flex}
+  .overlay{position:absolute;inset:0;background:rgba(2,6,23,0.6);backdrop-filter: blur(4px)}
+  .frame{position:relative;z-index:2;width:100%;max-width:1200px;height:84vh;background:linear-gradient(180deg, rgba(10,12,20,0.92), rgba(6,8,14,0.96));border-radius:12px;overflow:hidden;border:1px solid rgba(255,255,255,0.03);display:flex;flex-direction:column}
+  .frame header{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-bottom:1px solid rgba(255,255,255,0.02);color:#dff6ff}
+  .frame iframe{border:0;flex:1;width:100%;height:100%}
+  .closeBtn{background:transparent;border:0;color:#d6eaff;font-size:15px;padding:8px 10px;border-radius:10px;cursor:pointer}
+  .card{opacity:0;transform:translateY(18px) scale(.995)}
+  .card.show{opacity:1;transform:none;transition:opacity .48s ease, transform .48s cubic-bezier(.2,.9,.3,1)}
+  @media (max-width:740px){
+    .thumb{height:140px}
+    .frame{height:88vh}
+  }
+</style>
+</head>
+<body>
+  <div class="orb one" aria-hidden></div>
+  <div class="orb two" aria-hidden></div>
+
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <div class="logo" aria-hidden>QG</div>
+        <div>
+          <h1>Quantum Game Hub</h1>
+          <div class="lead">7 games — click a thumbnail to play inside the page</div>
+        </div>
+      </div>
+
+      <div class="controls">
+        <input id="search" class="search" placeholder="Search games, e.g. 'bloch', 'coin'">
+        <div class="badge" id="count">7 games</div>
+      </div>
+    </header>
+
+    <main>
+      <div id="grid" class="grid" aria-live="polite"></div>
+    </main>
+  </div>
+
+  <!-- Modal player -->
+  <div id="modal" class="modal" aria-hidden="true">
+    <div class="overlay" data-close></div>
+    <div class="frame" role="dialog" aria-modal="true">
+      <header>
+        <div id="modal-title">Playing</div>
+        <div>
+          <button id="open-new" class="closeBtn">Open in new tab</button>
+          <button class="closeBtn" data-close id="close">Close ✕</button>
+        </div>
+      </header>
+      <iframe id="player" src="about:blank" title="Game player"></iframe>
+    </div>
+  </div>
+
+<script>
+/* GAMES array - added Bloch Sphere Visualizer (file: bloch/index.html)
+   Make sure you put the Bloch game files inside a folder named "bloch" next to this main.html
+*/
+const GAMES = [
+  { id: 'mwrl', title: 'Many-Worlds Roguelike', file: 'mwrl.html', desc: '10-level roguelike — timelines & collapse', color:'#335eea' },
+  { id: 'qld',  title: 'Level Devil',            file: 'qld.html',  desc: 'Platformer — collapse between A/B', color:'#ef4b5c' },
+  { id: 'qpg',  title: 'Entanglement Puzzle',    file: 'qpg.html',  desc: 'Sokoban-style entanglement puzzles', color:'#f59e0b' },
+  { id: 'qspin',title: 'Quantum Spin Puzzle',   file: 'qspin.html',desc: 'Spin & collapse pattern puzzle', color:'#06b6d4' },
+  { id: 'coin', title: 'Quantum Coin Toss',     file: 'quantum_coin_toss_.html', desc: 'Probability levels — predict outcome', color:'#7c3aed' },
+  { id: 'lottery', title: 'Quantum Lottery Pick', file: 'QuantumLotteryPick_NoSourceByte.html', desc: 'Random draw & streaks', color:'#fb7185' },
+  // NEW: Bloch Sphere Visualizer - put bloch/index.html + its files inside /bloch/
+  { id: 'bloch', title: 'Bloch Sphere Visualizer', file: 'bloch/index.html', desc: 'Interactive 3D Bloch sphere & quantum gates', color:'#34d399' }
+];
+
+// helper: generate SVG thumbnail data URL for a game (keeps hub self-contained)
+function makeThumbSVG(title, subtitle, color){
+  const w = 1200, h = 675;
+  const grad1 = color;
+  const grad2 = '#071428';
+  const safeTitle = escapeHtml(title);
+  const safeSub = escapeHtml(subtitle || '');
+  const svg =
+    `<svg xmlns='http://www.w3.org/2000/svg' width='${w}' height='${h}' viewBox='0 0 ${w} ${h}'>
+      <defs>
+        <linearGradient id='g' x1='0' y1='0' x2='1' y2='1'>
+          <stop offset='0' stop-color='${grad1}' stop-opacity='0.95'/>
+          <stop offset='1' stop-color='${grad2}' stop-opacity='0.95'/>
+        </linearGradient>
+      </defs>
+      <rect width='100%' height='100%' fill='url(#g)' rx='28' />
+      <g transform='translate(56,56)'>
+        <rect width='${w-112}' height='${h-112}' fill='rgba(0,0,0,0.12)' rx='20' />
+        <g transform='translate(36,36)'>
+          <circle cx='120' cy='120' r='92' fill='rgba(255,255,255,0.06)'/>
+          <g transform='translate(240,40)'>
+            <text x='0' y='40' font-family='Inter, system-ui, -apple-system, Roboto, Arial' font-size='58' fill='white' font-weight='700'>${safeTitle}</text>
+            <text x='0' y='104' font-family='Inter, system-ui, -apple-system, Roboto, Arial' font-size='28' fill='rgba(230,245,255,0.86)'>${safeSub}</text>
+          </g>
+          <g transform='translate(${w-420},${h-240})' opacity='0.95'>
+            <rect x='0' y='0' width='320' height='180' rx='12' fill='rgba(255,255,255,0.06)'/>
+            <text x='34' y='98' font-family='monospace' font-size='72' fill='white' font-weight='800'>▶</text>
+          </g>
+        </g>
+      </g>
+    </svg>`;
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
+function escapeHtml(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+// create cards
+const grid = document.getElementById('grid');
+GAMES.forEach((g, i) => {
+  const card = document.createElement('article');
+  card.className = 'card';
+  card.setAttribute('tabindex','0');
+  card.dataset.file = g.file;
+  card.dataset.title = g.title.toLowerCase();
+  card.innerHTML = `
+    <img class="thumb" alt="${escapeHtml(g.title)} thumbnail" src="${makeThumbSVG(g.title, g.desc, g.color)}" />
+    <div class="meta">
+      <div>
+        <div class="title">${escapeHtml(g.title)}</div>
+        <div class="sub">${escapeHtml(g.desc)}</div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px;align-items:flex-end">
+        <div class="badge">HTML</div>
+      </div>
+    </div>
+    <div class="playRow">
+      <button class="playBtn" aria-label="Play ${escapeHtml(g.title)}">Play</button>
+      <button class="more" aria-label="Open ${escapeHtml(g.title)} in new tab">Open</button>
+    </div>
+  `;
+  const thumb = card.querySelector('.thumb');
+  const playBtn = card.querySelector('.playBtn');
+  const openBtn = card.querySelector('.more');
+
+  // open modal/play
+  function openGame(){
+    openModal(g);
+  }
+  openBtn.addEventListener('click', (e)=>{ e.stopPropagation(); window.open(g.file,'_blank'); });
+  playBtn.addEventListener('click', (e)=>{ e.stopPropagation(); openGame(); });
+  card.addEventListener('click', openGame);
+  card.addEventListener('keydown', (ev)=>{ if(ev.key==='Enter' || ev.key===' ') { ev.preventDefault(); openGame(); } });
+
+  grid.appendChild(card);
+  // staggered show
+  setTimeout(()=>card.classList.add('show'), 80 * i);
+});
+
+// search/filter
+const search = document.getElementById('search');
+search.addEventListener('input', (e)=>{
+  const q = e.target.value.trim().toLowerCase();
+  let visible = 0;
+  Array.from(grid.children).forEach(card=>{
+    const t = card.dataset.title || '';
+    const f = card.dataset.file || '';
+    const keep = (!q) || t.includes(q) || f.includes(q);
+    card.style.display = keep ? '' : 'none';
+    if(keep) visible++;
+  });
+  document.getElementById('count').textContent = visible + ' games';
+});
+
+// modal logic
+const modal = document.getElementById('modal');
+const player = document.getElementById('player');
+const modalTitle = document.getElementById('modal-title');
+const openNew = document.getElementById('open-new');
+
+function openModal(g){
+  modal.classList.add('show');
+  modal.setAttribute('aria-hidden','false');
+  modalTitle.textContent = g.title;
+  // set iframe src - relative path to the game's index.html (keeps game asset paths working)
+  player.src = g.file;
+  openNew.onclick = ()=> window.open(g.file, '_blank');
+  // freeze background scroll
+  document.body.style.overflow = 'hidden';
+  // prefetch hint
+  const link = document.createElement('link'); link.rel='prefetch'; link.href = g.file; document.head.appendChild(link);
+}
+function closeModal(){
+  modal.classList.remove('show');
+  modal.setAttribute('aria-hidden','true');
+  player.src = 'about:blank';
+  document.body.style.overflow = '';
+}
+document.querySelectorAll('[data-close]').forEach(el=>el.addEventListener('click', closeModal));
+document.getElementById('close').addEventListener('click', closeModal);
+window.addEventListener('keydown', (e)=>{ if(e.key==='Escape') closeModal(); });
+
+// hover prefetch for smoother load
+grid.addEventListener('mouseover', (e)=>{
+  const c = e.target.closest('.card');
+  if(!c) return;
+  const url = c.dataset.file;
+  if(!url) return;
+  const link = document.createElement('link'); link.rel='prefetch'; link.href = url; document.head.appendChild(link);
+});
+
+// accessibility: focus first card on load
+window.addEventListener('load', ()=>{ const first = grid.querySelector('.card'); if(first) first.focus(); });
+
+</script>
+</body>
+</html>

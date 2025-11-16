@@ -1,0 +1,432 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>Quantum Entanglement Puzzle</title>
+<style>
+  html,body{height:100%;margin:0;background:#081023;color:#dff3ff;font-family:monospace;display:flex;align-items:center;justify-content:center}
+  #wrap{width:820px}
+  canvas{background:#041427;display:block;border:6px solid #02263a;box-shadow:0 10px 30px rgba(0,0,0,.6)}
+  .controls{margin-top:10px; display:flex; gap:12px; align-items:center}
+  button,input{font-family:monospace}
+  .hint{color:#9fbfe0}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="c" width="640" height="640"></canvas>
+  <div class="controls">
+    <div class="hint">Move: Arrow/WASD • R: Restart • H: Help • N: Next level (when solved)</div>
+    <div style="margin-left:auto">Level <span id="lev">1</span>  Moves: <span id="moves">0</span></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  // Quantum Entanglement Puzzle
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  const TILE = 64; // grid tile size
+  const COLS = 8, ROWS = 8; // viewport; levels may set smaller
+  const movesLabel = document.getElementById('moves');
+  const levLabel = document.getElementById('lev');
+
+  // Colors
+  const COLOR_BG = '#041427';
+  const COLOR_WALL = '#17324a';
+  const COLOR_FLOOR = '#082435';
+  const COLOR_PLAYER = '#ffd06b';
+  const PALETTE = ['#8ad2ff','#a0ffb0','#ffb38a','#d7b3ff','#ffd38a','#9be0ff','#ff9db1','#c1ff9b'];
+
+  // Entities: walls '#' , floor '.' , player 'P', boxes letters 'a'..'z', targets uppercase 'A'..'Z'
+  // Level data structure: layout (array of strings), entanglements: {pairId: {type:'linked'|'mirror', coords:[ {x,y}, {x,y} ] } }
+  const LEVELS = [
+    // Level 1: single linked pair simple push
+    {
+      layout: [
+        "########",
+        "#......#",
+        "#.a..A.#",
+        "#..P...#",
+        "#.b..B.#",
+        "#......#",
+        "#......#",
+        "########"
+      ],
+      entanglements: {
+        "a": { type: "linked", ids: ["a","b"] } // a and b are linked pair (move same)
+      }
+    },
+    // Level 2: mirror pair - mirror moves opposite horizontally/vertically
+    {
+      layout: [
+        "########",
+        "#......#",
+        "#.a..A.#",
+        "#..P...#",
+        "#.c..C.#",
+        "#......#",
+        "#......#",
+        "########"
+      ],
+      entanglements: {
+        "a": { type: "mirror", ids: ["a","c"] }
+      }
+    },
+    // Level 3: two independent linked pairs, obstacles
+    {
+      layout: [
+        "########",
+        "#..#...#",
+        "#.a..A.#",
+        "#.##P#.#",
+        "#.b..B.#",
+        "#..#...#",
+        "#......#",
+        "########"
+      ],
+      entanglements: {
+        "a": { type: "linked", ids: ["a","b"] }
+      }
+    },
+    // Level 4: combined mirror+linked interactions
+    {
+      layout: [
+        "########",
+        "#......#",
+        "#.a..A.#",
+        "#..P.b.#",
+        "#.c..B.#",
+        "#......#",
+        "#......#",
+        "########"
+      ],
+      entanglements: {
+        "a": { type: "linked", ids: ["a","b"] },
+        "c": { type: "mirror", ids: ["c","b"] } // overlapping partner -> puzzle
+      }
+    },
+    // Level 5: walls and tight pushes
+    {
+      layout: [
+        "########",
+        "#..#...#",
+        "#.a#A#.#",
+        "#..P#..#",
+        "#.#b#B.#",
+        "#..#...#",
+        "#......#",
+        "########"
+      ],
+      entanglements: {
+        "a": { type: "linked", ids: ["a","b"] }
+      }
+    },
+    // Level 6: more boxes, more pairs
+    {
+      layout: [
+        "########",
+        "#......#",
+        "#.a.bA.#",
+        "#..P...#",
+        "#.c.dC.#",
+        "#......#",
+        "#......#",
+        "########"
+      ],
+      entanglements: {
+        "a": { type: "linked", ids: ["a","c"] },
+        "b": { type: "mirror", ids: ["b","d"] }
+      }
+    },
+    // Level 7: tricky mirror across center
+    {
+      layout: [
+        "########",
+        "#......#",
+        "#.a..B.#",
+        "#..P...#",
+        "#.C..b.#",
+        "#......#",
+        "#......#",
+        "########"
+      ],
+      entanglements: {
+        "a": { type: "mirror", ids: ["a","b"] },
+        "b": { type: "linked", ids: ["b","c"] }
+      }
+    },
+    // Level 8: multiple interactions, narrow pathways
+    {
+      layout: [
+        "########",
+        "#..##..#",
+        "#.a..A.#",
+        "#.#P#b.#",
+        "#.c..C.#",
+        "#..##..#",
+        "#......#",
+        "########"
+      ],
+      entanglements: {
+        "a": { type: "linked", ids: ["a","c"] },
+        "b": { type: "mirror", ids: ["b","a"] }
+      }
+    },
+    // Level 9: near-sokoban complexity with three pairs
+    {
+      layout: [
+        "########",
+        "#......#",
+        "#.a.bA.#",
+        "#..P.c.#",
+        "#.d.DC.#",
+        "#......#",
+        "#......#",
+        "########"
+      ],
+      entanglements: {
+        "a": { type: "linked", ids: ["a","d"] },
+        "b": { type: "mirror", ids: ["b","c"] }
+      }
+    },
+    // Level 10: final challenge
+    {
+      layout: [
+        "########",
+        "#..##..#",
+        "#.a.bA.#",
+        "#.#P#c.#",
+        "#.d.DC.#",
+        "#..##..#",
+        "#......#",
+        "########"
+      ],
+      entanglements: {
+        "a": { type: "linked", ids: ["a","d"] },
+        "b": { type: "mirror", ids: ["b","c"] },
+        "c": { type: "linked", ids: ["c","b"] }
+      }
+    }
+  ];
+
+  // Game state
+  let levelIndex = 0;
+  let grid = []; // cells: '#' or '.'
+  let player = {x:0,y:0};
+  let boxes = {}; // char -> {x,y, idChar}
+  let targets = {}; // uppercase char -> {x,y}
+  let entanglements = {}; // map representative -> {type, ids:Array}
+
+  let moves = 0;
+  let solved = false;
+  let showHelp = false;
+
+  function loadLevel(idx){
+    levelIndex = idx % LEVELS.length;
+    const spec = LEVELS[levelIndex];
+    boxes = {};
+    targets = {};
+    entanglements = {};
+    moves = 0;
+    solved = false;
+    const L = spec.layout;
+    grid = [];
+    for(let y=0;y<ROWS;y++){
+      grid[y] = [];
+      for(let x=0;x<COLS;x++){
+        const ch = L[y][x] || '#';
+        if(ch === '#'){ grid[y][x] = '#'; }
+        else { grid[y][x] = '.'; }
+        if(ch === 'P'){ player = {x,y}; }
+        if(ch >= 'a' && ch <= 'z'){ boxes[ch] = {x,y, ch}; }
+        if(ch >= 'A' && ch <= 'Z'){ targets[ch] = {x,y}; }
+      }
+    }
+    // build entanglement mapping: normalized entries by first lowercase id
+    entanglements = {};
+    const ents = spec.entanglements || {};
+    for(const k in ents){
+      const entry = ents[k];
+      // each entry lists a pair of lowercase ids (ids array). Ensure keys exist.
+      entanglements[k] = { type: entry.type, ids: entry.ids.slice() };
+    }
+    levLabel.textContent = levelIndex + 1;
+    movesLabel.textContent = moves;
+    message = 'Level ' + (levelIndex+1);
+    draw();
+  }
+
+  // helper: find partner of a given box char
+  function findPartners(ch){
+    // search entanglements for any entry that includes ch
+    const res = [];
+    for(const rep in entanglements){
+      const e = entanglements[rep];
+      if(e.ids.includes(ch)) e.ids.forEach(id => { if(id !== ch) res.push({id, type:e.type}); });
+    }
+    return res; // array of {id, type}
+  }
+
+  // occupancy check
+  function cellHasWall(x,y){ return !inBounds(x,y) || grid[y][x] === '#'; }
+  function boxAt(x,y){ for(const k in boxes) if(boxes[k].x===x && boxes[k].y===y) return boxes[k]; return null; }
+  function inBounds(x,y){ return x>=0 && x<COLS && y>=0 && y<ROWS; }
+
+  function pushBox(boxChar, dx, dy){
+    const b = boxes[boxChar];
+    if(!b) return false;
+    const nx = b.x + dx, ny = b.y + dy;
+    // blocked by wall or out of bounds?
+    if(cellHasWall(nx,ny)) return false;
+    // blocked by another box?
+    if(boxAt(nx,ny)) return false;
+    // partner(s) must move too according to entanglement(s)
+    const partners = findPartners(boxChar);
+    // simulate partner moves; collect changes
+    const planned = [{id:boxChar, x:nx, y:ny}];
+    for(const p of partners){
+      const pid = p.id;
+      const type = p.type;
+      const partnerBox = boxes[pid];
+      if(!partnerBox) continue; // shouldn't happen but skip
+      let px = partnerBox.x, py = partnerBox.y;
+      let targetX = px, targetY = py;
+      if(type === 'linked'){
+        // same movement
+        targetX = px + dx; targetY = py + dy;
+      } else if(type === 'mirror'){
+        // mirror movement: invert dx/dy relative to the pushing direction
+        // We'll mirror about vertical axis if dx !== 0, or about horizontal axis if dy !== 0.
+        if(dx !== 0){ targetX = px - dx; targetY = py; }
+        else { targetX = px; targetY = py - dy; }
+      } else {
+        // default: same
+        targetX = px + dx; targetY = py + dy;
+      }
+      // blocked check for partner: wall or box (unless planned to be moved)
+      if(cellHasWall(targetX, targetY)) return false;
+      const occupant = boxAt(targetX, targetY);
+      if(occupant){
+        // if occupant is in planned moves and will vacate, allow; otherwise blocked
+        const willVacate = planned.some(pn => pn.id === occupant.ch && pn.x === occupant.x && pn.y === occupant.y && !(pn.x===targetX && pn.y===targetY));
+        if(!willVacate) return false;
+      }
+      planned.push({id:pid, x:targetX, y:targetY});
+    }
+    // commit planned moves
+    for(const p of planned){
+      boxes[p.id].x = p.x; boxes[p.id].y = p.y;
+    }
+    return true;
+  }
+
+  function tryMovePlayer(dx,dy){
+    if(solved) return;
+    const nx = player.x + dx, ny = player.y + dy;
+    if(cellHasWall(nx,ny)) return;
+    const b = boxAt(nx,ny);
+    if(!b){
+      player.x = nx; player.y = ny; moves++; movesLabel.textContent = moves; return;
+    }
+    // attempt to push box b
+    const success = pushBox(b.ch, dx, dy);
+    if(success){
+      player.x = nx; player.y = ny; moves++; movesLabel.textContent = moves;
+      checkSolved();
+    } else {
+      // cannot push
+      return;
+    }
+  }
+
+  function checkSolved(){
+    // solved if every box is on a matching uppercase target (pairs may share targets)
+    for(const k in boxes){
+      const box = boxes[k];
+      const targetChar = k.toUpperCase();
+      const t = targets[targetChar];
+      if(!t || t.x !== box.x || t.y !== box.y) return false;
+    }
+    solved = true;
+    message = 'SOLVED! Press N for next level';
+    return true;
+  }
+
+  // Rendering
+  let message = '';
+  function draw(){
+    ctx.fillStyle = COLOR_BG;
+    ctx.fillRect(0,0,W,H);
+
+    // draw grid background
+    for(let y=0;y<ROWS;y++){
+      for(let x=0;x<COLS;x++){
+        const gx = x * TILE, gy = y * TILE;
+        ctx.fillStyle = (grid[y][x] === '#') ? COLOR_WALL : COLOR_FLOOR;
+        ctx.fillRect(gx+2, gy+2, TILE-4, TILE-4);
+      }
+    }
+
+    // draw targets
+    for(const tkey in targets){
+      const t = targets[tkey];
+      const gx = t.x * TILE, gy = t.y * TILE;
+      ctx.fillStyle = '#ffe88a';
+      ctx.fillRect(gx+12, gy+12, TILE-24, TILE-24);
+      ctx.fillStyle = '#000';
+      ctx.font = '20px monospace';
+      ctx.fillText(tkey, gx+ TILE/2 -6, gy+ TILE/2 +8);
+    }
+
+    // draw boxes
+    let i = 0;
+    for(const bkey in boxes){
+      const b = boxes[bkey];
+      const gx = b.x * TILE, gy = b.y * TILE;
+      const color = PALETTE[i % PALETTE.length];
+      ctx.fillStyle = color;
+      ctx.fillRect(gx+8, gy+8, TILE-16, TILE-16);
+      ctx.fillStyle = '#000';
+      ctx.font = '20px monospace';
+      ctx.fillText(bkey, gx+ TILE/2 -6, gy+ TILE/2 +8);
+      i++;
+    }
+
+    // draw player on top
+    const pgx = player.x * TILE, pgy = player.y * TILE;
+    ctx.fillStyle = COLOR_PLAYER;
+    ctx.beginPath();
+    ctx.arc(pgx+TILE/2, pgy+TILE/2, TILE/3, 0, Math.PI*2);
+    ctx.fill();
+    ctx.fillStyle = '#000';
+    ctx.font = '18px monospace';
+    ctx.fillText('P', pgx + TILE/2 -6, pgy + TILE/2 +6);
+
+    // HUD
+    ctx.fillStyle = '#cfe7ff';
+    ctx.font = '16px monospace';
+    ctx.fillText('Entanglement Puzzle — Level ' + (levelIndex+1) + (solved ? ' (SOLVED)' : ''), 8, H - 48);
+    ctx.fillText(message, 8, H - 24);
+  }
+
+  // Input handling
+  window.addEventListener('keydown', e => {
+    if(e.key === 'ArrowUp' || e.key === 'w'){ tryMovePlayer(0,-1); draw(); }
+    if(e.key === 'ArrowDown' || e.key === 's'){ tryMovePlayer(0,1); draw(); }
+    if(e.key === 'ArrowLeft' || e.key === 'a'){ tryMovePlayer(-1,0); draw(); }
+    if(e.key === 'ArrowRight' || e.key === 'd'){ tryMovePlayer(1,0); draw(); }
+    if(e.key === 'r'){ loadLevel(levelIndex); draw(); }
+    if(e.key === 'h'){ showHelp = !showHelp; message = showHelp ? 'Help: push boxes; entangled boxes move too' : ''; draw(); }
+    if(e.key === 'n' && solved){ loadLevel(levelIndex+1); draw(); }
+  });
+
+  // Initialize
+  loadLevel(0);
+  draw();
+
+})();
+</script>
+</body>
+</html>
